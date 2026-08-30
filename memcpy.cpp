@@ -5,25 +5,76 @@
 
 namespace hk_memcpy
 {
-    typedef void* (__cdecl* memcpy_t)(void* dst, const void* src, size_t size);
-
     memcpy_t original = nullptr;
-    BYTE trampoline[64] = { 0 };
-    BYTE memcpy_original_bytes[5] = { 0 };
 
     void* __cdecl hook(void* dst, const void* src, size_t size)
     {
+        void* result = original(dst, src, size);
+
         DWORD src_start = (DWORD)src;
         DWORD src_end = src_start + size;
 
         if (src_start <= dwGetWorldTagMatrixCall && src_end > dwGetWorldTagMatrixCall)
         {
-            std::cout << "[Integrity Check Fired] 0x007D5CAA" << std::endl;
-            std::cout << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << std::endl;
-            std::cout << "  Size: " << size << " bytes" << std::endl;
+            DWORD offset = dwGetWorldTagMatrixCall - src_start;
+            BYTE* patch_addr = (BYTE*)dst + offset;
+
+            memcpy(patch_addr, dwGetWorldTagMatrixCall_original_bytes, sizeof(dwGetWorldTagMatrixCall_original_bytes));
+
+            std::cout << "[Integrity Check Fired] 0x007D5CAA\n"
+                << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
+                << "  Size: " << size << " bytes\n";
         }
 
-        return original(dst, src, size);
+        if (src_start <= dwDeathMessagePrint && src_end > dwDeathMessagePrint)
+        {
+            DWORD offset = dwDeathMessagePrint - src_start;
+            BYTE* patch_addr = (BYTE*)dst + offset;
+
+            memcpy(patch_addr, dwDeathMessagePrint_original_bytes, sizeof(dwDeathMessagePrint_original_bytes));
+
+            std::cout << "[Integrity Check Fired] 0x5DAB90\n"
+                << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
+                << "  Size: " << size << " bytes\n";
+        }
+
+        if (src_start <= dwWritePacket && src_end > dwWritePacket)
+        {
+            DWORD offset = dwWritePacket - src_start;
+            BYTE* patch_addr = (BYTE*)dst + offset;
+
+            memcpy(patch_addr, dwWritePacket_original_bytes, sizeof(dwWritePacket_original_bytes));
+
+            std::cout << "[Integrity Check Fired] 0x4D8650\n"
+                << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
+                << "  Size: " << size << " bytes\n";
+        }
+
+        if (src_start <= dwPredictPlayerState && src_end > dwPredictPlayerState)
+        {
+            DWORD offset = dwPredictPlayerState - src_start;
+            BYTE* patch_addr = (BYTE*)dst + offset;
+
+            memcpy(patch_addr, dwPredictPlayerState_original_bytes, sizeof(dwPredictPlayerState_original_bytes));
+
+            std::cout << "[Integrity Check Fired] dwPredictPlayerState\n"
+                << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
+                << "  Size: " << size << " bytes\n";
+        }
+
+        if (src_start <= dwCalcEntityLerpPositions && src_end > dwCalcEntityLerpPositions)
+        {
+            DWORD offset = dwCalcEntityLerpPositions - src_start;
+            BYTE* patch_addr = (BYTE*)dst + offset;
+
+            memcpy(patch_addr, dwCalcEntityLerpPositions_original_bytes, sizeof(dwCalcEntityLerpPositions_original_bytes));
+
+            std::cout << "[Integrity Check Fired] dwCalcEntityLerpPositions\n"
+                << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
+                << "  Size: " << size << " bytes\n";
+        }
+
+        return result;
     }
 
     bool init()
