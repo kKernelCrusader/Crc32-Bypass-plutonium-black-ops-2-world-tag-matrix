@@ -1,75 +1,41 @@
-#include "memcpy.hpp"
 #include <Windows.h>
 #include <iostream>
+#include <cstdint>
 #include "memory/engine.hpp"
 
 namespace hk_memcpy
 {
+    typedef void* (__cdecl* memcpy_t)(void*, const void*, size_t);
+
     memcpy_t original = nullptr;
+    BYTE* trampoline = nullptr;
+    BYTE original_bytes[6] = { 0 };
+
+    BYTE dwGetWorldTagMatrixCall_original_bytes[] = {
+        0xE8, 0x91, 0x6A, 0xD2, 0xFF,
+        0x83, 0xC4, 0x14,
+        0x85, 0xC0,
+        0x0F, 0x84, 0x69, 0x03, 0x00, 0x00
+    };
 
     void* __cdecl hook(void* dst, const void* src, size_t size)
     {
         void* result = original(dst, src, size);
 
         DWORD src_start = (DWORD)src;
-        DWORD src_end = src_start + size;
+        DWORD src_end = src_start + (DWORD)size;
 
         if (src_start <= dwGetWorldTagMatrixCall && src_end > dwGetWorldTagMatrixCall)
         {
             DWORD offset = dwGetWorldTagMatrixCall - src_start;
             BYTE* patch_addr = (BYTE*)dst + offset;
 
-            memcpy(patch_addr, dwGetWorldTagMatrixCall_original_bytes, sizeof(dwGetWorldTagMatrixCall_original_bytes));
+            for (size_t i = 0; i < sizeof(dwGetWorldTagMatrixCall_original_bytes); i++)
+            {
+                patch_addr[i] = dwGetWorldTagMatrixCall_original_bytes[i];
+            }
 
             std::cout << "[Integrity Check Fired] 0x007D5CAA\n"
-                << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
-                << "  Size: " << size << " bytes\n";
-        }
-
-        if (src_start <= dwDeathMessagePrint && src_end > dwDeathMessagePrint)
-        {
-            DWORD offset = dwDeathMessagePrint - src_start;
-            BYTE* patch_addr = (BYTE*)dst + offset;
-
-            memcpy(patch_addr, dwDeathMessagePrint_original_bytes, sizeof(dwDeathMessagePrint_original_bytes));
-
-            std::cout << "[Integrity Check Fired] 0x5DAB90\n"
-                << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
-                << "  Size: " << size << " bytes\n";
-        }
-
-        if (src_start <= dwWritePacket && src_end > dwWritePacket)
-        {
-            DWORD offset = dwWritePacket - src_start;
-            BYTE* patch_addr = (BYTE*)dst + offset;
-
-            memcpy(patch_addr, dwWritePacket_original_bytes, sizeof(dwWritePacket_original_bytes));
-
-            std::cout << "[Integrity Check Fired] 0x4D8650\n"
-                << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
-                << "  Size: " << size << " bytes\n";
-        }
-
-        if (src_start <= dwPredictPlayerState && src_end > dwPredictPlayerState)
-        {
-            DWORD offset = dwPredictPlayerState - src_start;
-            BYTE* patch_addr = (BYTE*)dst + offset;
-
-            memcpy(patch_addr, dwPredictPlayerState_original_bytes, sizeof(dwPredictPlayerState_original_bytes));
-
-            std::cout << "[Integrity Check Fired] dwPredictPlayerState\n"
-                << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
-                << "  Size: " << size << " bytes\n";
-        }
-
-        if (src_start <= dwCalcEntityLerpPositions && src_end > dwCalcEntityLerpPositions)
-        {
-            DWORD offset = dwCalcEntityLerpPositions - src_start;
-            BYTE* patch_addr = (BYTE*)dst + offset;
-
-            memcpy(patch_addr, dwCalcEntityLerpPositions_original_bytes, sizeof(dwCalcEntityLerpPositions_original_bytes));
-
-            std::cout << "[Integrity Check Fired] dwCalcEntityLerpPositions\n"
                 << "  Source: 0x" << std::hex << src_start << " - 0x" << src_end << std::dec << "\n"
                 << "  Size: " << size << " bytes\n";
         }
@@ -79,69 +45,62 @@ namespace hk_memcpy
 
     bool init()
     {
-        BYTE* src_bytes = (BYTE*)0x12D90AF0;
-        DWORD base = (DWORD)0x12D90AF0;
-
-        DWORD old_protect;
-        VirtualProtect((LPVOID)trampoline, sizeof(trampoline), PAGE_EXECUTE_READWRITE, &old_protect);
-
-        for (int i = 0; i < 5; i++)
-        {
-            memcpy_original_bytes[i] = src_bytes[i];
-        }
-
-        BYTE* tramp = trampoline;
         for (int i = 0; i < 6; i++)
         {
-            tramp[i] = src_bytes[i];
+            original_bytes[i] = ((BYTE*)0x12D98220)[i];
         }
-        tramp += 6;
 
-        BYTE jmp[] = { 0xE9, 0x00, 0x00, 0x00, 0x00 };
-        for (int i = 0; i < 5; i++)
+        trampoline = (BYTE*)VirtualAlloc(nullptr, 11, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        if (!trampoline)
+            return false;
+
+        for (int i = 0; i < 6; i++)
         {
-            tramp[i] = jmp[i];
+            trampoline[i] = ((BYTE*)0x12D98220)[i];
         }
-        *(DWORD*)(tramp + 1) = base + 6 - (DWORD)(tramp + 5);
-        tramp += 5;
 
-        original = (memcpy_t)(BYTE*)trampoline;
-        FlushInstructionCache(GetCurrentProcess(), (LPCVOID)trampoline, (SIZE_T)(tramp - trampoline));
+        trampoline[6] = 0xE9;
+        *(DWORD*)&trampoline[7] = (DWORD)((0x12D98220 + 6) - ((uintptr_t)trampoline + 6 + 5));
 
-        DWORD old;
-        VirtualProtect((LPVOID)0x12D90AF0, 5, PAGE_EXECUTE_READWRITE, &old);
+        original = (memcpy_t)trampoline;
 
-        BYTE hook_jmp[] = { 0xE9, 0x00, 0x00, 0x00, 0x00 };
-        for (int i = 0; i < 5; i++)
-        {
-            src_bytes[i] = hook_jmp[i];
-        }
-        *(DWORD*)(base + 1) = (DWORD)hook - base - 5;
+        DWORD old_protect;
+        if (!VirtualProtect((void*)0x12D98220, 6, PAGE_EXECUTE_READWRITE, &old_protect))
+            return false;
 
-        VirtualProtect((LPVOID)0x12D90AF0, 5, old, &old);
-        FlushInstructionCache(GetCurrentProcess(), (LPCVOID)0x12D90AF0, 5);
+        BYTE* patch = (BYTE*)0x12D98220;
+        patch[0] = 0xE9;
+        *(DWORD*)&patch[1] = (DWORD)((uintptr_t)&hook - (0x12D98220 + 5));
+        patch[5] = 0x90;
+
+        VirtualProtect((void*)0x12D98220, 6, old_protect, &old_protect);
+        FlushInstructionCache(GetCurrentProcess(), (void*)0x12D98220, 6);
 
         return true;
     }
 
     void uninit()
     {
-        if (original)
+        if (!original)
+            return;
+
+        DWORD old_protect;
+        if (VirtualProtect((void*)0x12D98220, 6, PAGE_EXECUTE_READWRITE, &old_protect))
         {
-            BYTE* dst_bytes = (BYTE*)0x12D90AF0;
-
-            DWORD old;
-            VirtualProtect((LPVOID)0x12D90AF0, 5, PAGE_EXECUTE_READWRITE, &old);
-
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 6; i++)
             {
-                dst_bytes[i] = memcpy_original_bytes[i];
+                ((BYTE*)0x12D98220)[i] = original_bytes[i];
             }
-
-            VirtualProtect((LPVOID)0x12D90AF0, 5, old, &old);
-            FlushInstructionCache(GetCurrentProcess(), (LPCVOID)0x12D90AF0, 5);
-
-            original = nullptr;
+            VirtualProtect((void*)0x12D98220, 6, old_protect, &old_protect);
+            FlushInstructionCache(GetCurrentProcess(), (void*)0x12D98220, 6);
         }
+
+        if (trampoline)
+        {
+            VirtualFree(trampoline, 0, MEM_RELEASE);
+            trampoline = nullptr;
+        }
+
+        original = nullptr;
     }
 }
